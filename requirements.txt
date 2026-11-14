@@ -1,4 +1,6 @@
-numpy
-pandas
-pyarrow
+numpy>=2.0
+pandas>=3.0
+pyarrow>=24
+matplotlib
 jupyterlab
+ipykernel
