@@ -60,11 +60,14 @@ def get_holding_returns() -> pd.DataFrame:
     """Return rebalance-date-by-stock holding-period returns.
 
     Prices are adjusted opens at the next sessions after consecutive
-    rebalance dates. Incomplete periods or invalid prices yield NaN.
+    rebalance dates. Incomplete periods, invalid prices and suspended or
+    unknown-status endpoints yield NaN.
     The matching dates and earliest availability are in get_holding_periods().
     """
     calendar = loader.get_calendar()
     prices = _valid_price(loader.get_panel("open_adj").reindex(calendar))
+    status = loader.get_panel("tradestatus").reindex(index=calendar, columns=prices.columns)
+    prices = prices.where(status.eq(1))
     periods = get_holding_periods()
 
     entry_prices = prices.reindex(pd.DatetimeIndex(periods["entry_date"]))
@@ -75,24 +78,54 @@ def get_holding_returns() -> pd.DataFrame:
     return returns.where(np.isfinite(returns))
 
 
-def get_forward_excess(horizon: int) -> pd.DataFrame:
-    """Return event-date-by-stock excess returns for 5 or 20 sessions.
+def get_forward_excess(horizon: int, *, return_reasons: bool = False) -> pd.DataFrame | tuple[pd.DataFrame, pd.DataFrame]:
+    """R2 excess return, event t+1 open to t+N+1 open; N is 5 or 20.
 
-    The entry is the session after the event at open. The confirmed end is
-    the horizon-th session after the event at close.
-    The same open-to-close window is used for the HS300 price index.
-    Invalid endpoint prices or an incomplete window produce NaN.
+    By default return the original DataFrame. Pass return_reasons=True to
+    receive (returns, reasons) and retain the R2 missing-value reasons.
+    """
+    values, reasons = _get_forward_excess_details(horizon)
+    return (values, reasons) if return_reasons else values
+
+
+def _get_forward_excess_details(horizon: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return (excess, reasons), both event-date by stock.
+
+    The empty string means a valid result. Otherwise the corresponding NaN
+    has one or more semicolon-separated reasons. A missing/unknown endpoint
+    tradestatus is not treated as tradable. Consumers must save or report
+    the reasons when using these evaluation labels (R2).
     """
     if isinstance(horizon, bool) or not isinstance(horizon, (int, np.integer)) or horizon not in (5, 20):
         raise ValueError("horizon must be 5 or 20 trading sessions")
 
     calendar = loader.get_calendar()
     stock_open = _valid_price(loader.get_panel("open_adj").reindex(calendar))
-    stock_close = _valid_price(loader.get_panel("close_adj").reindex(calendar))
+    status = loader.get_panel("tradestatus").reindex(index=calendar, columns=stock_open.columns)
     index_open = _valid_price(loader.get_index("hs300_open").reindex(calendar))
-    index_close = _valid_price(loader.get_index("hs300_close").reindex(calendar))
+    entry, exit_ = stock_open.shift(-1), stock_open.shift(-(horizon + 1))
+    status_entry, status_exit = status.shift(-1), status.shift(-(horizon + 1))
+    index_entry, index_exit = index_open.shift(-1), index_open.shift(-(horizon + 1))
+    available = pd.Series(np.arange(len(calendar)), index=calendar).add(horizon + 1).lt(len(calendar))
+    reasons = pd.DataFrame('', index=calendar, columns=stock_open.columns, dtype=object)
 
-    stock_returns = stock_close.shift(-horizon).div(stock_open.shift(-1)).sub(1)
-    index_returns = index_close.shift(-horizon).div(index_open.shift(-1)).sub(1)
+    def add(mask: pd.DataFrame, label: str) -> None:
+        nonlocal reasons
+        reasons = reasons.mask(mask, reasons + label + ';')
+
+    complete = pd.DataFrame(np.repeat(available.to_numpy()[:, None], len(stock_open.columns), axis=1), index=calendar, columns=stock_open.columns)
+    add(~complete, 'incomplete_calendar')
+    add(complete & entry.isna(), 'missing_stock_entry_open')
+    add(complete & exit_.isna(), 'missing_stock_exit_open')
+    add(complete & status_entry.eq(0), 'suspended_entry')
+    add(complete & status_exit.eq(0), 'suspended_exit')
+    add(complete & ~status_entry.isin([0, 1]), 'unknown_entry_status')
+    add(complete & ~status_exit.isin([0, 1]), 'unknown_exit_status')
+    bad_index = index_entry.isna() | index_exit.isna()
+    bad_index_frame = pd.DataFrame(np.repeat(bad_index.to_numpy()[:, None], len(stock_open.columns), axis=1), index=calendar, columns=stock_open.columns)
+    add(complete & bad_index_frame, 'missing_index_open')
+    reasons = reasons.apply(lambda col: col.str.rstrip(';'))
+    stock_returns = exit_.div(entry).sub(1)
+    index_returns = index_exit.div(index_entry).sub(1)
     excess = stock_returns.sub(index_returns, axis="index")
-    return excess.where(np.isfinite(excess))
+    return excess.where(reasons.eq('') & np.isfinite(excess)), reasons
