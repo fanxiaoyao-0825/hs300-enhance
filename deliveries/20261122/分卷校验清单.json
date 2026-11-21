@@ -1,0 +1,26 @@
+{
+  "archive_sha256": "d89efe9c7dc5a5b1f71422e301da7c4f168fa2849e4c936f609dceeef7b14301",
+  "archive_size": 72149441,
+  "parts": [
+    {
+      "file": "hs300_package.zip.part001",
+      "size": 20971520,
+      "sha256": "1f09d2a6fc21409a70cf436c675d688be9eaa0844a869c3515eb8dfb13034364"
+    },
+    {
+      "file": "hs300_package.zip.part002",
+      "size": 20971520,
+      "sha256": "fdc42633027da600a428909173815002efda670d2705106b21acd01ad4f471f0"
+    },
+    {
+      "file": "hs300_package.zip.part003",
+      "size": 20971520,
+      "sha256": "200c227ca22fc4589d9afb2dc3a375dbbf5a3a301761bc7c2239746cd80f034c"
+    },
+    {
+      "file": "hs300_package.zip.part004",
+      "size": 9234881,
+      "sha256": "0788d39671d378252ceaddc67e3f804fbacf6b930b45969cf4cc5bf1919ad8fb"
+    }
+  ]
+}
