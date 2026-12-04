@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest
+nbclient
+nbformat
+# scipy 用于可选的统计对照测试
+scipy
